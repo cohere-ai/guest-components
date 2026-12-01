@@ -113,11 +113,17 @@ pub enum UnpackError {
 // TODO: Add unit tests for both xattr supporting case and
 // non-supporting case.
 fn is_attr_available(path: &Path) -> bool {
+    const PROBE_XATTR: &str = "trusted.image-rs.probe";
     let Ok(dest) = std::fs::File::open(path) else {
         return false;
     };
-    match dest.set_xattr("user.overlay.origin", b"") {
+    // Probe a trusted.* xattr rather than user.* because Linux tmpfs (used for
+    // /run/kata-containers/image in Kata guests) supports trusted.* and
+    // security.* xattrs (e.g. security.capability, trusted.overlay.opaque) but
+    // rejects user.* with EOPNOTSUPP.
+    match dest.set_xattr(PROBE_XATTR, b"") {
         Ok(_) => {
+            let _ = dest.remove_xattr(PROBE_XATTR);
             debug!("xattrs supported for {path:?}");
             true
         }
