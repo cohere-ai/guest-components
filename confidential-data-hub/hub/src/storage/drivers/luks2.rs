@@ -154,6 +154,14 @@ impl Luks2Formatter {
         if let Some(h) = header_path {
             args.insert(1, h);
             args.insert(1, "--header");
+
+            // luksFormat does not store --integrity-no-journal, so it has to be
+            // repeated here. The journal only protects writes across a crash,
+            // and a device whose header lives in the guest cannot be opened
+            // after one.
+            if self.integrity {
+                args.insert(1, "--integrity-no-journal");
+            }
         }
 
         run_cryptsetup_stdin(&args, &passphrase).context("cryptsetup luksOpen failed")?;
@@ -477,6 +485,15 @@ mod tests {
             .open_device(path, Some(&header_path), NAME, passphrase)
             .unwrap();
         let _device_guard = CloseDeviceOnDrop(NAME.to_string());
+
+        // The integrity target's fourth argument is its mode: D writes directly,
+        // J goes through the journal.
+        let table = std::process::Command::new("dmsetup")
+            .args(["table", &format!("{NAME}_dif")])
+            .output()
+            .unwrap();
+        let table = String::from_utf8(table.stdout).unwrap();
+        assert_eq!(table.split_whitespace().nth(6), Some("D"), "{table}");
     }
 
     #[test]
